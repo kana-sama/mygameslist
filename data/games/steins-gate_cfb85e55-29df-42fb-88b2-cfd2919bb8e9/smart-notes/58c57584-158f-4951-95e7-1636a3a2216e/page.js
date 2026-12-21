@@ -1,6 +1,6 @@
 import { remember, explore, hide, show } from "./discoveries.js";
 import { chapter, nodes, reveal, record, rewind, restore, bookmark, toggle } from "./route.js";
-import { button, options, styles, chart, element as el } from "./map.js";
+import { button, choiceButton, options, styles, chart, element as el } from "./map.js";
 import { awards } from "./awards.js";
 
 const cues = {
@@ -35,7 +35,7 @@ export function mount(root, api) {
   main.append(map, panel);
   page.append(nav, main);
   root.append(page);
-  const graph = chart(canvas, select, decide, phone);
+  const graph = chart(canvas, select, decide);
   let snapshot, state, route, selected, pending, tab = "Маршрут";
   let follow = true;
 
@@ -88,27 +88,32 @@ export function mount(root, api) {
     });
   }
 
-  function phone(n) {
-    const run = { ...state.run, open: n.id, phones: [...state.run.phones, n.id] };
-    write({ ...state, run }, true);
-  }
-
   function decide(n, answer) {
     // A previously seen point can be reached again without a second reveal.
-    const active = state.run.open ? state : reveal(state, n);
+    const active = answer === 0 || state.run.open ? state : reveal(state, n);
     const run = active.run;
     const confirmed = n.wait && answer !== n.wait && !run.phones.includes(n.id)
       ? { ...active, run: { ...run, phones: [...run.phones, n.id] } } : active;
+    // Opening the inbox or phone only reveals the available actions.
+    if (answer === null) return write(confirmed, true);
     const next = record(confirmed, n, answer);
     const end = "e" + n.id;
     write(n.kind === "end" && !next.marks.includes(end) ? toggle(next, end) : next, true);
   }
 
-  function skipMail(n) {
-    content.append(button("Оставил непрочитанным", () => {
-      const closed = { ...state, run: { ...state.run, open: null } };
-      write(record(closed, n, 0), true);
-    }, "subtle"));
+  function choices(n, here) {
+    const list = el("div", "choices");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "Варианты выбора");
+    for (const [answer, label] of options(route, n)) {
+      if (route.hidden(n.id) && answer !== 0) continue;
+      const text = answer === null && n.kind !== "mail" ? "Я открыл телефон" : label;
+      const choice = choiceButton(route, n, answer, text, () => decide(n, answer), "choice");
+      choice.disabled = !here;
+      list.append(choice);
+    }
+    content.append(list);
+    if (!here || n.kind !== "mail") return;
     const other = route.ready.filter(m => m !== n && clock(m));
     if (other.length) {
       content.append(el("h3", "", "Сначала пришло другое письмо?"));
@@ -116,75 +121,70 @@ export function mount(root, api) {
     }
   }
 
+  function controls(n) {
+    const tools = el("div", "controls");
+    tools.setAttribute("role", "group");
+    tools.setAttribute("aria-label", "Управление картой");
+    if (route.answers[n.id] !== undefined) {
+      const back = button("Вернуться к точке", () => write(rewind(state, n), true), "back");
+      back.title = "Текущий путь сохранится автоматически";
+      tools.append(back);
+    }
+    if (route.hidden(n.id)) tools.append(button("Показать", () => write(show(state, n))));
+    else if (route.seen(n.id)) tools.append(button("Скрыть", () => write(hide(state, n))));
+    if (tools.childElementCount) content.append(tools);
+  }
+
   function step() {
     const n = selected;
     const here = route.ready.includes(n), opened = route.seen(n.id);
-    const active = route.answers[n.id] !== undefined;
     if (route.hidden(n.id)) {
-      content.append(el("h2", "", "Точка скрыта"),
-        button("Показать снова", () => write(show(state, n)), "secondary"));
-      if (here && n.kind === "mail") skipMail(n);
+      content.append(el("h2", "", "Точка скрыта"));
+      if (here && n.kind === "mail") choices(n, here);
+      controls(n);
       return;
     }
-    const headline = el("div", "line");
     const beginning = n === nodes[0];
-    const cue = opened ? chapter(n) + (n.kind === "chapter" ? "" : " · " + cues[n.kind])
-      : beginning ? "Пролог" : cues[n.kind];
-    headline.append(el("strong", "display", route.number(n)), el("span", "kicker", cue));
+    const headline = el("div", "line");
+    headline.append(el("strong", "display", route.number(n)));
+    // Before confirmation, use the inbox clock without giving away the date.
+    const time = opened ? n.time : n.kind === "mail" && clock(n);
+    if (opened && n.kind === "chapter") {
+      headline.append(el("h2", "", n.title));
+    } else {
+      const cue = opened ? chapter(n) + " · " + cues[n.kind] : beginning ? "Пролог" : cues[n.kind];
+      const details = el("div", "kicker", cue);
+      if (time) details.append(el("div", "time", time));
+      headline.append(details);
+    }
     content.append(headline);
-    // Future dates may themselves give away events. Match inbox times without showing the day.
-    const time = opened ? n.time : here && n.kind === "mail" && clock(n);
-    if (time) content.append(el("div", "time", time));
+
     if (opened) {
-      content.append(el("h2", "", n.title));
+      if (n.kind !== "chapter") content.append(el("h2", "", n.title));
       if (n.hint) content.append(el("p", "", n.hint));
-      items(n);
-      if (here) {
-        const list = el("div", "choices");
-        if (n.choices?.length > 1) {
-          list.append(el("h3", "", "Твой выбор"));
-          for (const [answer, label] of options(route, n)) {
-            if (answer === null) {
-              list.append(button("Я открыл телефон", () => phone(n), "choice phone"));
-              continue;
-            }
-            const option = button(label, () => decide(n, answer), "choice");
-            if (route.tried(n.id, answer)) option.append(el("small", "tried", "Уже выбирал"));
-            list.append(option);
-          }
-        } else {
-          const label = n.kind === "end" ? "Завершить путь" : n.kind === "mail" ? "Прочитано" : "Дальше";
-          list.append(button(label, () => decide(n, 1), "primary"));
-        }
-        content.append(list);
-        if (n.kind === "mail") skipMail(n);
-      } else if (!active) {
-        content.append(el("p", "caption", "Открыто в другом прохождении."));
-      } else if (!route.answers[n.id]) {
-        content.append(el("p", "caption", "На этом пути письмо пропущено."));
-      } else {
-        const answer = n.choices?.[route.answers[n.id] - 1];
-        content.append(el("p", "answer", answer || (n.kind === "end" ? "Путь завершён" : "Пройдено")));
-      }
-      content.append(button("Скрыть обратно", () => write(hide(state, n)), "subtle"));
-      achievements(a => a.at && [a.at].flat().includes(n.id));
-    } else if (here) {
+    } else if (n.kind === "mail") {
+      if (here) content.append(el("p", "", (time ? "Сверь время на телефоне. " : "") +
+        "Открой письмо на карте, когда прочитаешь его в игре."));
+    } else {
       content.append(el("h2", "", beginning ? "Начало пути" : "Точка скрыта"));
       const guide = beginning ? "Запусти игру и подтверждай только те моменты, до которых уже дошёл. Заметка запомнит твои ответы." :
-        n.kind === "mail" ? (time ? "Сверь время на телефоне. " : "") + "Подтверди, когда откроешь это письмо в игре." :
         n.kind === "chapter" ? "Дождись заставки с номером главы." :
         n.kind === "call" ? "Подтверди, когда зазвонит телефон." :
         n.kind === "action" ? "Подтверди, когда в игре можно будет воспользоваться телефоном." :
         "Сначала дочитай сцену в игре. Если пошли титры, дождись их окончания.";
       content.append(el("p", "", guide),
-        button(beginning ? "Я в прологе" : n.kind === "mail" ? "Читаю письмо" : "Я здесь", () => write(reveal(state, n), true), "primary"));
-      if (n.kind === "mail") skipMail(n);
-    } else {
-      content.append(el("h2", "", "Письмо пропущено"));
+        button(beginning ? "Я в прологе" : "Я здесь", () => write(reveal(state, n), true), "primary"));
+      return;
     }
-    if (active) {
-      content.append(button("Вернуться к этой точке", () => write(rewind(state, n), true), "secondary"));
-      content.append(el("p", "caption", "Текущий путь останется в сохранениях."));
+    if (n.kind === "mail" || n.choices?.length > 1) {
+      choices(n, here);
+    } else if (here) {
+      content.append(button(n.kind === "end" ? "Завершить путь" : "Дальше", () => decide(n, 1), "primary"));
+    }
+    controls(n);
+    if (opened) {
+      items(n);
+      achievements(a => a.at && [a.at].flat().includes(n.id));
     }
   }
 
@@ -235,7 +235,7 @@ export function mount(root, api) {
         () => write(restore(state, run), true), "choice");
       load.disabled = current;
       const remove = button("Удалить", () => {
-        remove.textContent = "Точно удалить?";
+        remove.textContent = "Удалить сохранение?";
         remove.onclick = () => write({ ...state, saves: state.saves.filter(s => s.slot !== slot) });
       }, "subtle");
       row.append(load, remove);

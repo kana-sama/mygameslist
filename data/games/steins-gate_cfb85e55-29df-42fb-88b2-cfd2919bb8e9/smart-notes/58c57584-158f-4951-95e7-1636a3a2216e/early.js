@@ -1,6 +1,6 @@
 // The inbox can lag behind the scene. The time below is the stamp in the message.
 function mail(id, ch, stamp, title, words, extra) {
-  const choices = words.length ? [...words, "Прочитать без ответа"] : ["Прочитано"];
+  const choices = words.length ? [...words, "Прочитать без ответа"] : ["Прочитать"];
   return { id, ch, kind: "mail", time: stamp.replace(" ", " · "), title, choices, ...extra };
 }
 

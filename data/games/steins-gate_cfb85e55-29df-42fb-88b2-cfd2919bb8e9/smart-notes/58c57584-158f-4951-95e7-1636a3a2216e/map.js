@@ -22,7 +22,21 @@ export function button(text, fn, cls = "") {
 
 export function options(route, n) {
   if (route.folded(n)) return [[n.wait, n.choices[n.wait - 1]], [null, "?"]];
-  return (n.choices ?? ["Прочитано"]).map((name, i) => [i + 1, name]);
+  const mail = n.kind === "mail";
+  const choices = mail && !route.seen(n.id)
+    ? [[null, "Открыть письмо"]]
+    : (n.choices ?? ["Прочитать"]).map((name, i) => [i + 1, name]);
+  if (mail) choices.push([0, "Не читать"]);
+  return choices;
+}
+
+export function choiceButton(route, n, answer, label, fn, cls) {
+  const option = button(label, fn, cls);
+  const chosen = route.answers[n.id] === answer;
+  if (answer !== null && route.tried(n.id, answer)) option.classList.add("visited");
+  if (chosen) option.classList.add("on-path");
+  option.setAttribute("aria-pressed", String(chosen));
+  return option;
 }
 
 // Each event is drawn once. Only observed transitions contribute to its row.
@@ -47,7 +61,7 @@ function layers(known, edges) {
   return rows;
 }
 
-export function chart(container, choose, decide, phone) {
+export function chart(container, choose, decide) {
   const area = element("div", "area");
   const svg = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
   const lines = svg("svg");
@@ -96,30 +110,46 @@ export function chart(container, choose, decide, phone) {
 
   function fork(route, n, edges, next) {
     const choices = options(route, n);
-    if (route.tried(n.id, 0)) choices.push([0, "Не прочитано"]);
     const group = element("div", "fork");
+    group.style.setProperty("--choices", choices.length);
     group.style.setProperty("--inset", (50 / choices.length) + "%");
-    for (const [answer, label] of choices) {
-      const chosen = route.answers[n.id] === answer;
-      const arm = element("div", "arm" + (chosen ? " chosen" : ""));
-      const option = button(label, () => {
+    // The top wire spans the outer arm centres. Mark the stretch from its
+    // midpoint to each visited answer, even if the player has since rewound.
+    const visited = [50], active = [50];
+    for (const [i, [answer, label]] of choices.entries()) {
+      const arm = element("div", "arm");
+      const more = answer === null && n.kind !== "mail";
+      const option = choiceButton(route, n, answer, label, () => {
         if (!route.ready.includes(n)) choose(n, false);
-        else if (answer === null) phone(n);
         else decide(n, answer);
       }, "branch");
-      if (answer === null) {
+      const chosen = option.classList.contains("on-path");
+      const position = i * 100 / (choices.length - 1);
+      if (option.classList.contains("visited")) {
+        visited.push(position);
+        arm.classList.add("visited");
+      }
+      if (chosen) {
+        active.push(position);
+        arm.classList.add("chosen");
+      }
+      if (more) {
         option.classList.add("more");
         option.setAttribute("aria-label", route.ready.includes(n) ? "Я открыл телефон" : "Скрытые действия");
       }
       arm.append(option);
       outlets.set(n.id + "." + answer, option);
-      if (answer !== null) {
+      if (!more) {
         const linked = edges.some(e => e.answer === answer);
         if (!linked || (chosen && next)) arm.append(unknown(chosen && next));
         else arm.classList.add("linked");
       }
       group.append(arm);
     }
+    group.style.setProperty("--visited-start", Math.min(...visited) + "%");
+    group.style.setProperty("--visited-end", Math.max(...visited) + "%");
+    group.style.setProperty("--active-start", Math.min(...active) + "%");
+    group.style.setProperty("--active-end", Math.max(...active) + "%");
     return group;
   }
 
@@ -131,7 +161,6 @@ export function chart(container, choose, decide, phone) {
     const rows = layers(route.known, route.edges);
     const active = new Map(route.path.map((n, i) => [n, route.path[i + 1] ?? route.ready[0]]));
     const pending = !route.known.includes(route.current) && route.current;
-    let width = 0;
     for (const row of rows) {
       const layer = element("div", "layer");
       for (const n of row) {
@@ -145,11 +174,13 @@ export function chart(container, choose, decide, phone) {
           event.setAttribute("aria-label", "Скрытая точка");
           event.textContent = "?";
         } else {
+          event.classList.add("visited");
+          if (active.has(n) || n === route.current) event.classList.add("on-path");
           event.append(element("span", "index", route.number(n)), element("span", "",
-            route.seen(n.id) ? n.title : "Письмо пропущено"));
+            route.seen(n.id) ? n.title : "Письмо"));
         }
         block.append(event);
-        if (route.seen(n.id) && (n.choices?.length > 1 || route.tried(n.id, 0))) {
+        if (!route.hidden(n.id) && (n.choices?.length > 1 || n.kind === "mail")) {
           block.append(fork(route, n, edges, next));
         } else if (next || (!edges.length && !route.hidden(n.id) && n.kind !== "end")) {
           block.append(unknown(next));
@@ -157,11 +188,9 @@ export function chart(container, choose, decide, phone) {
         points.set(n, event);
         layer.append(block);
       }
-      width = Math.max(width, row.length * 176);
       sheet.append(layer);
     }
     if (!rows.length) sheet.append(unknown(route.current));
-    area.style.minWidth = width + "px";
     area.replaceChildren(sheet);
     wires = route.edges.filter(e => !route.hidden(e.from.id)).map(({ from, answer, to }) => ({
       source: outlets.get(from.id + "." + answer) ?? points.get(from),
@@ -177,7 +206,9 @@ export function chart(container, choose, decide, phone) {
     const rect = (target.closest(".block") ?? target).getBoundingClientRect();
     const view = container.getBoundingClientRect();
     container.scrollTop += rect.top - view.top - Math.max(12, (view.height - rect.height) / 2);
-    container.scrollLeft += rect.left - view.left - (view.width - rect.width) / 2;
+    const fork = target.closest(".fork")?.getBoundingClientRect();
+    const point = fork && fork.width <= view.width ? fork : target.getBoundingClientRect();
+    container.scrollLeft += point.left - view.left - (view.width - point.width) / 2;
   }
 
   function chapters(route) {
