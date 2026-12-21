@@ -1,4 +1,5 @@
-import { trace, chapter, nodes, reveal, record, rewind, restore, bookmark, toggle } from "./route.js";
+import { remember, explore, hide, show } from "./discoveries.js";
+import { chapter, nodes, reveal, record, rewind, restore, bookmark, toggle } from "./route.js";
 import { button, options, styles, chart, element as el } from "./map.js";
 import { awards } from "./awards.js";
 
@@ -10,11 +11,11 @@ const endings = nodes.filter(n => n.kind === "end");
 const clock = n => n.time?.split(" · ")[1];
 
 function visible(award, route, state) {
-  if (award.at) return [award.at].flat().some(id => route.answers[id] > 0);
+  if (award.at) return [award.at].flat().some(route.answered);
   if (award.cg) return state.cg >= award.cg;
   if (award.allEnds) return endings.every(n => state.marks.includes("e" + n.id));
   if (award.allAwards) return awards.every((a, i) => a.allAwards || state.marks.includes("t" + i));
-  return route.path.some(n => n.ch === award.ch && route.seen(n.id));
+  return route.known.some(n => n.ch === award.ch && route.seen(n.id));
 }
 
 export function mount(root, api) {
@@ -43,7 +44,7 @@ export function mount(root, api) {
     if (pending) return;
     if (move) { follow = true; tab = "Маршрут"; }
     error.textContent = "";
-    pending = api.state.set(next, { expectedRevision: snapshot.revision });
+    pending = api.state.set(remember(next), { expectedRevision: snapshot.revision });
     pending.catch(() => {
       if (api.signal.aborted) return;
       follow = false;
@@ -88,19 +89,43 @@ export function mount(root, api) {
   }
 
   function phone(n) {
-    const run = { ...state.run, phones: [...state.run.phones, n.id] };
+    const run = { ...state.run, open: n.id, phones: [...state.run.phones, n.id] };
     write({ ...state, run }, true);
   }
 
   function decide(n, answer) {
-    const next = record(state, n, answer);
+    // A previously seen point can be reached again without a second reveal.
+    const active = state.run.open ? state : reveal(state, n);
+    const run = active.run;
+    const confirmed = n.wait && answer !== n.wait && !run.phones.includes(n.id)
+      ? { ...active, run: { ...run, phones: [...run.phones, n.id] } } : active;
+    const next = record(confirmed, n, answer);
     const end = "e" + n.id;
     write(n.kind === "end" && !next.marks.includes(end) ? toggle(next, end) : next, true);
+  }
+
+  function skipMail(n) {
+    content.append(button("Оставил непрочитанным", () => {
+      const closed = { ...state, run: { ...state.run, open: null } };
+      write(record(closed, n, 0), true);
+    }, "subtle"));
+    const other = route.ready.filter(m => m !== n && clock(m));
+    if (other.length) {
+      content.append(el("h3", "", "Сначала пришло другое письмо?"));
+      for (const m of other) content.append(button(clock(m), () => select(m), "alternate"));
+    }
   }
 
   function step() {
     const n = selected;
     const here = route.ready.includes(n), opened = route.seen(n.id);
+    const active = route.answers[n.id] !== undefined;
+    if (route.hidden(n.id)) {
+      content.append(el("h2", "", "Точка скрыта"),
+        button("Показать снова", () => write(show(state, n)), "secondary"));
+      if (here && n.kind === "mail") skipMail(n);
+      return;
+    }
     const headline = el("div", "line");
     const beginning = n === nodes[0];
     const cue = opened ? chapter(n) + (n.kind === "chapter" ? "" : " · " + cues[n.kind])
@@ -118,14 +143,13 @@ export function mount(root, api) {
         const list = el("div", "choices");
         if (n.choices?.length > 1) {
           list.append(el("h3", "", "Твой выбор"));
-          const tried = new Set(state.saves.map(s => s.run.steps.find(([id]) => id === n.id)?.[1]));
           for (const [answer, label] of options(route, n)) {
             if (answer === null) {
               list.append(button("Я открыл телефон", () => phone(n), "choice phone"));
               continue;
             }
             const option = button(label, () => decide(n, answer), "choice");
-            if (tried.has(answer)) option.append(el("small", "tried", "Уже выбирал"));
+            if (route.tried(n.id, answer)) option.append(el("small", "tried", "Уже выбирал"));
             list.append(option);
           }
         } else {
@@ -133,11 +157,16 @@ export function mount(root, api) {
           list.append(button(label, () => decide(n, 1), "primary"));
         }
         content.append(list);
-        content.append(button("Скрыть обратно", () => write({ ...state, run: { ...state.run, open: null } }, true), "subtle"));
+        if (n.kind === "mail") skipMail(n);
+      } else if (!active) {
+        content.append(el("p", "caption", "Открыто в другом прохождении."));
+      } else if (!route.answers[n.id]) {
+        content.append(el("p", "caption", "На этом пути письмо пропущено."));
       } else {
         const answer = n.choices?.[route.answers[n.id] - 1];
         content.append(el("p", "answer", answer || (n.kind === "end" ? "Путь завершён" : "Пройдено")));
       }
+      content.append(button("Скрыть обратно", () => write(hide(state, n)), "subtle"));
       achievements(a => a.at && [a.at].flat().includes(n.id));
     } else if (here) {
       content.append(el("h2", "", beginning ? "Начало пути" : "Точка скрыта"));
@@ -149,18 +178,11 @@ export function mount(root, api) {
         "Сначала дочитай сцену в игре. Если пошли титры, дождись их окончания.";
       content.append(el("p", "", guide),
         button(beginning ? "Я в прологе" : n.kind === "mail" ? "Читаю письмо" : "Я здесь", () => write(reveal(state, n), true), "primary"));
-      if (n.kind === "mail") {
-        content.append(button("Оставил непрочитанным", () => write(record(state, n, 0), true), "subtle"));
-        const other = route.ready.filter(m => m !== n && clock(m));
-        if (other.length) {
-          content.append(el("h3", "", "Сначала пришло другое письмо?"));
-          for (const m of other) content.append(button(clock(m), () => select(m), "alternate"));
-        }
-      }
+      if (n.kind === "mail") skipMail(n);
     } else {
       content.append(el("h2", "", "Письмо пропущено"));
     }
-    if (!here) {
+    if (active) {
       content.append(button("Вернуться к этой точке", () => write(rewind(state, n), true), "secondary"));
       content.append(el("p", "caption", "Текущий путь останется в сохранениях."));
     }
@@ -187,12 +209,12 @@ export function mount(root, api) {
   function collection() {
     const trophies = state.marks.filter(key => key.startsWith("t")).length;
     content.append(el("h2", "", "Достижения · " + trophies + " / " + awards.length),
-      el("p", "caption", "Отметки общие для всех путей. Видны только описания, доступные на этом пути."),
+      el("p", "caption", "Отметки общие для всех путей. Здесь собраны все открытые описания."),
       el("h3", "", "По данным из игры"));
     counter("cg", "Альбом CG, %", 100);
     counter("tips", "Термины TIPS", 189);
-    const known = route.path.filter(n => route.seen(n.id) && n.items?.length);
-    if (known.length) content.append(el("h3", "", "На маршруте"));
+    const known = route.known.filter(n => route.seen(n.id) && n.items?.length);
+    if (known.length) content.append(el("h3", "", "Открытые точки"));
     for (const n of known) {
       content.append(button(route.number(n) + "  ·  " + n.title, () => select(n), "link"));
       items(n);
@@ -209,7 +231,7 @@ export function mount(root, api) {
       const current = JSON.stringify(run) === JSON.stringify(state.run);
       if (current) { save.disabled = true; save.textContent = "Текущий путь сохранён"; }
       const row = el("div", "slot");
-      const load = button("№ " + slot + "  ·  " + "Шаг " + (run.steps.length + Number(!!run.open)),
+      const load = button("№ " + slot + "  ·  Шаг " + (run.steps.length + Number(!!run.open)),
         () => write(restore(state, run), true), "choice");
       load.disabled = current;
       const remove = button("Удалить", () => {
@@ -238,9 +260,9 @@ export function mount(root, api) {
 
   function refresh(next) {
     snapshot = next;
-    state = next.value;
-    route = trace(state.run);
-    const jump = follow || !(route.ready.includes(selected) || selected && route.answers[selected.id] !== undefined);
+    state = remember(next.value);
+    route = explore(state);
+    const jump = follow || !(route.ready.includes(selected) || route.known.includes(selected));
     if (jump) selected = route.current;
     follow = false;
     strip.replaceChildren(graph.chapters(route));
@@ -258,5 +280,5 @@ export function mount(root, api) {
   root.querySelector("link").addEventListener("load", () => graph.jump(selected), { once: true, signal: api.signal });
   const unsubscribe = api.state.subscribe(refresh);
   const stop = api.page.beforeClose(() => pending);
-  return () => { stop(); unsubscribe(); };
+  return () => { stop(); unsubscribe(); graph.dispose(); };
 }
