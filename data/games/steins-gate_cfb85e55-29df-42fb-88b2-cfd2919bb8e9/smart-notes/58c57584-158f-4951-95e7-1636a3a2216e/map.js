@@ -166,20 +166,14 @@ export function chart(container, choose, decide) {
         const next = route.path.at(-1) === n && pending;
         const event = button("", () => choose(n, false), "event");
         event.setAttribute("aria-pressed", String(selected === n));
-        if (route.hidden(n.id)) {
-          event.classList.add("unknown");
-          event.setAttribute("aria-label", "Скрытая точка");
-          event.textContent = "?";
-        } else {
-          event.classList.add("visited");
-          if (active.has(n) || n === route.current) event.classList.add("on-path");
-          event.append(element("span", "index", route.number(n)), element("span", "",
-            route.seen(n.id) ? n.title : "Письмо"));
-        }
+        event.classList.add("visited");
+        if (active.has(n) || n === route.current) event.classList.add("on-path");
+        event.append(element("span", "index", route.number(n)), element("span", "",
+          route.seen(n.id) ? n.title : "Письмо"));
         block.append(event);
-        if (!route.hidden(n.id) && (n.choices?.length > 1 || n.kind === "mail")) {
+        if (n.choices?.length > 1 || n.kind === "mail") {
           block.append(fork(route, n, edges, next));
-        } else if (next || (!edges.length && !route.hidden(n.id) && n.kind !== "end")) {
+        } else if (next || (!edges.length && n.kind !== "end")) {
           block.append(unknown(next));
         }
         points.set(n, event);
@@ -189,7 +183,7 @@ export function chart(container, choose, decide) {
     }
     if (!rows.length) sheet.append(unknown(route.current));
     area.replaceChildren(sheet);
-    wires = route.edges.filter(e => !route.hidden(e.from.id)).map(({ from, answer, to }) => ({
+    wires = route.edges.map(({ from, answer, to }) => ({
       source: outlets.get(from.id + "." + answer) ?? points.get(from),
       target: points.get(to),
       active: active.get(from) === to && route.answers[from.id] === answer,

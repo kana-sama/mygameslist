@@ -15,7 +15,7 @@ export function mount(root, api) {
     const trail = element("span", "trail");
     for (const n of route.path.slice(-10)) trail.append(element("span", route.seen(n.id) ? "visited" : ""));
     if (!route.finished && !route.seen(route.current.id)) trail.append(element("span", "unknown", "?"));
-    const label = route.hidden(route.current.id) ? "Точка скрыта" : route.seen(route.current.id) ? route.current.title :
+    const label = route.seen(route.current.id) ? route.current.title :
       last ? "Следующая точка скрыта" : "Подтверждай по ходу игры только то, что уже видел.";
     card.replaceChildren(line, trail, element("span", "caption", label));
   }

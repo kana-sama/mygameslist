@@ -1,4 +1,4 @@
-import { nodes, trace } from "./route.js";
+import { available, coveredNodes, nodes, trace } from "./route.js";
 
 const byId = new Map(nodes.map(n => [n.id, n]));
 
@@ -13,7 +13,7 @@ function migrate(run, legacy) {
   return { ...run, steps, open: rename(run.open) };
 }
 
-// Array order is the permanent discovery number. An empty target list records
+// Array order numbers the remaining discoveries. An empty target list records
 // an answer whose continuation the player has not encountered yet.
 export function remember(state) {
   const history = new Map((state.knowledge ? structuredClone(state.knowledge) : []).map(e => [e.id, e]));
@@ -50,20 +50,126 @@ export function remember(state) {
       if (next && history.has(next.id) && !targets.includes(next.id)) targets.push(next.id);
     }
   }
-  return { ...state, knowledge: [...history.values()] };
+  const knowledge = [...history.values()];
+  const hidden = knowledge.filter(e => e.hidden);
+  for (const e of knowledge) delete e.hidden;
+  const next = { ...state, knowledge };
+  return hidden.length ? prune(next, new Set(hidden.map(e => e.id))) : next;
 }
 
-function mask(state, node, hidden) {
-  const current = state.knowledge ? state : remember(state);
-  const knowledge = current.knowledge.map(e => e.id === node.id ? { ...e, hidden } : e);
-  return { ...current, knowledge };
+// After two routes merge, only answers still used by a later condition
+// distinguish them. Probe both arms of short-circuit conditions as needed.
+function dependencies(history) {
+  const last = new Map(nodes.map((n, i) => [n.id, i]));
+  for (const [i, node] of nodes.entries()) {
+    if (!node.when) continue;
+    function probe(values) {
+      let key;
+      node.when(new Proxy(values, { get(obj, id) {
+        if (!(id in obj)) key ??= id;
+        return obj[id];
+      } }));
+      if (!key) return;
+      last.set(key, i);
+      for (const value of [undefined, ...Object.keys(history.get(key)?.tried ?? {}).map(Number)]) {
+        probe({ ...values, [key]: value });
+      }
+    }
+    probe({});
+  }
+  return last;
 }
 
-export const hide = (state, node) => mask(state, node, true);
-export const show = (state, node) => mask(state, node, false);
+function prune(state, removed, choice) {
+  const history = new Map(state.knowledge.map(e => [e.id, e]));
+  const last = dependencies(history);
+  const kept = new Map(), paths = new Map(), checked = new Set(), answers = {};
+  function visit(id, first, flags) {
+    if (removed.has(id) || !history.has(id)) return;
+    // Include out-of-order mail from the current group, but not old flags.
+    const live = flags.filter(k => last.get(k) >= first).sort();
+    const key = first + ":" + id + live.map(k => "/" + k + "=" + answers[k]).join("");
+    if (checked.has(key)) return;
+    checked.add(key);
+    live.push(id);
+    const event = history.get(id);
+    if (!kept.has(id)) {
+      kept.set(id, { ...event, tried: {} });
+      const n = byId.get(id);
+      if (n.kind === "mail" || n.choices?.length > 1) paths.set(id, Object.entries(answers));
+    }
+    const { tried } = kept.get(id);
+    for (const [answer, targets] of Object.entries(event.tried)) {
+      if (choice?.id === id && choice.answer === Number(answer)) continue;
+      if (!targets.length) {
+        tried[answer] = [];
+        continue;
+      }
+      answers[id] = Number(answer);
+      const ready = available(answers, first);
+      for (const n of ready) {
+        if (!targets.includes(n.id) || removed.has(n.id)) continue;
+        const links = tried[answer] ??= [];
+        if (!links.includes(n.id)) links.push(n.id);
+        visit(n.id, nodes.indexOf(ready[0]), live);
+      }
+      delete answers[id];
+    }
+  }
+  visit(nodes[0].id, 0, []);
+
+  // Undoing a skip must not open the message. Keep the preceding answer,
+  // but leave its destination unknown until the player reaches it again.
+  const knowledge = state.knowledge.map(e => kept.get(e.id))
+    .filter(e => e && (e.opened || Object.keys(e.tried).length));
+  const known = new Set(knowledge.map(e => e.id));
+  function trim(run) {
+    const index = run.steps.findIndex(([id, answer], i) => {
+      const links = kept.get(id)?.tried[answer];
+      const next = run.steps[i + 1]?.[0] ?? run.open;
+      return !links || (next && !links.includes(next));
+    });
+    if (index < 0 && (!run.open || known.has(run.open))) return run;
+    const steps = index < 0 ? run.steps : run.steps.slice(0, index);
+    const [id, answer] = run.steps[index] ?? [];
+    const open = answer && known.has(id) ? id : null;
+    const phones = run.phones.filter(k => k === open || steps.some(([key]) => key === k));
+    return { steps, open, phones };
+  }
+  const marks = state.marks.filter(key => {
+    const id = key.startsWith("e") ? key.slice(1) : key.split(".")[0];
+    return !history.has(id) || known.has(id);
+  });
+  const saves = state.saves.map(s => ({ ...s, run: trim(s.run) }));
+  const next = { ...state, knowledge, marks, saves, run: trim(state.run) };
+  if (state.prefixes) next.prefixes = state.prefixes.map(trim);
+  for (const e of knowledge) {
+    for (const [k, targets] of Object.entries(e.tried)) {
+      e.tried[k] = history.get(e.id).tried[k].filter(id => targets.includes(id) && known.has(id));
+    }
+  }
+  // A shared continuation may have lost its only saved prefix. Preserve
+  // a legal route made entirely of observed transitions for a later revisit.
+  const covered = coveredNodes(next);
+  for (const [open, steps] of [...paths].reverse()) {
+    if (covered.has(open) || !known.has(open)) continue;
+    const phones = [];
+    for (const [id, answer] of steps) {
+      covered.add(id);
+      const { wait } = byId.get(id);
+      if (wait && answer !== wait) phones.push(id);
+    }
+    (next.prefixes ??= []).push({ steps, open, phones });
+  }
+  return next;
+}
+
+export function undoVisit(state, node, answer = null) {
+  return answer === null ? prune(state, new Set([node.id])) : prune(state, new Set(), { id: node.id, answer });
+}
 
 export function explore(state) {
-  if (!state.knowledge) state = remember(state);
+  if (!state.knowledge || state.knowledge.some(e => e.hidden)) state = remember(state);
   const history = new Map(state.knowledge.map((e, index) => [e.id, { ...e, index }]));
   const known = nodes.filter(n => history.has(n.id));
   const edges = [];
@@ -72,11 +178,10 @@ export function explore(state) {
       for (const id of targets) edges.push({ from, answer: Number(choice), to: byId.get(id) });
     }
   }
-  const hidden = id => !!history.get(id)?.hidden;
-  const seen = id => !hidden(id) && !!history.get(id)?.opened;
-  const folded = n => !!n.wait && (hidden(n.id) || !history.get(n.id)?.phone);
+  const seen = id => !!history.get(id)?.opened;
+  const folded = n => !!n.wait && !history.get(n.id)?.phone;
   const number = n => String((history.get(n.id)?.index ?? history.size) + 1).padStart(3, "0");
   const tried = (id, answer) => !!history.get(id)?.tried[answer];
   const answered = id => seen(id) && Object.keys(history.get(id).tried).some(key => Number(key) > 0);
-  return { ...trace(state.run), known, edges, hidden, seen, folded, number, tried, answered };
+  return { ...trace(state.run), known, edges, seen, folded, number, tried, answered };
 }

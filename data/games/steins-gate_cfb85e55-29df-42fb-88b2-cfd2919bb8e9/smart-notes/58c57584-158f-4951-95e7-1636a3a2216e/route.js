@@ -11,9 +11,10 @@ function nearby(a, b) {
   return Math.abs(minutes(a) - minutes(b)) <= 15;
 }
 
-function available(answers) {
+export function available(answers, start = 0) {
   const ready = [];
-  for (const n of nodes) {
+  for (let i = start; i < nodes.length; i++) {
+    const n = nodes[i];
     if (answers[n.id] !== undefined || (n.when && !n.when(answers))) continue;
     // Independent mail may arrive in a different order within a scene.
     if (ready.length && (n.kind !== "mail" || n.ch !== ready[0].ch || !nearby(ready[0].time, n.time))) break;
@@ -85,6 +86,15 @@ function sources(state) {
   return [state.run, ...state.saves.map(s => s.run), ...(state.prefixes ?? [])];
 }
 
+export function coveredNodes(state) {
+  const covered = new Set();
+  for (const run of sources(state)) {
+    if (run.open) covered.add(run.open);
+    for (const [id] of run.steps) covered.add(id);
+  }
+  return covered;
+}
+
 function before(run, id) {
   if (run.open === id) return run;
   const index = run.steps.findIndex(([key]) => key === id);
@@ -95,7 +105,7 @@ function before(run, id) {
 }
 
 export function revisit(state, node) {
-  // Follow one actual playthrough. Merged edges lose earlier, delayed choices.
+  // Follow a complete, verified prefix so earlier choices still take effect.
   for (const run of sources(state)) {
     const prefix = before(run, node.id);
     if (prefix) return restore(state, prefix);
@@ -108,11 +118,7 @@ export function removeSave(state, slot) {
   if (!removed) return state;
   const next = { ...state, saves: state.saves.filter(s => s !== removed) };
   // One prefix covers every earlier choice unique to the deleted save.
-  const covered = new Set();
-  for (const run of sources(next)) {
-    covered.add(run.open);
-    for (const [id] of run.steps) covered.add(id);
-  }
+  const covered = coveredNodes(next);
   const last = trace(removed.run).path.findLast(n =>
     !covered.has(n.id) && (n.kind === "mail" || n.choices?.length > 1));
   if (last) next.prefixes = [before(removed.run, last.id), ...(state.prefixes ?? [])];

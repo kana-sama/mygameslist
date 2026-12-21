@@ -1,4 +1,4 @@
-import { remember, explore, hide, show } from "./discoveries.js";
+import { remember, explore, undoVisit } from "./discoveries.js";
 import { chapter, nodes, reveal, record, revisit, restore, bookmark, removeSave, toggle } from "./route.js";
 import { button, choiceButton, options, styles, chart, element as el } from "./map.js";
 import { awards } from "./awards.js";
@@ -28,9 +28,11 @@ export function mount(root, api) {
   const main = el("div", "main"), map = el("div", "map"), strip = el("div");
   const canvas = el("div", "canvas"), panel = el("div", "panel");
   const content = el("section"), error = el("div", "error");
+  const notice = el("div", "notice");
+  notice.setAttribute("role", "status");
   error.setAttribute("role", "alert");
   content.tabIndex = -1;
-  panel.append(error, content);
+  panel.append(error, notice, content);
   map.append(strip, canvas);
   main.append(map, panel);
   page.append(nav, main);
@@ -40,12 +42,18 @@ export function mount(root, api) {
   let follow = true;
 
   // Persist against the exact route that was visible when the player clicked.
-  function write(next, move = false) {
+  function write(next, move = false, undoMessage) {
     if (pending) return;
     if (move) { follow = true; tab = "Маршрут"; }
     error.textContent = "";
+    const previous = state;
     pending = api.state.set(remember(next), { expectedRevision: snapshot.revision });
-    pending.catch(() => {
+    pending.then(() => {
+      if (!undoMessage || api.signal.aborted) return;
+      // Keep the recovery copy only in this window, until the next change.
+      notice.replaceChildren(el("span", "", undoMessage), button("Вернуть", () => write(previous, true)));
+      panel.scrollTop = 0;
+    }, () => {
       if (api.signal.aborted) return;
       follow = false;
       refresh(api.state.get());
@@ -112,7 +120,6 @@ export function mount(root, api) {
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", "Варианты выбора");
     for (const [answer, label] of options(route, n)) {
-      if (route.hidden(n.id) && answer !== 0) continue;
       const text = answer === null && n.kind !== "mail" ? "Я открыл телефон" : label;
       list.append(choiceButton(route, n, answer, text, () => decide(n, answer), "choice"));
     }
@@ -125,23 +132,57 @@ export function mount(root, api) {
     }
   }
 
-  function controls(n) {
-    if (!route.hidden(n.id) && !route.seen(n.id)) return;
+  function controls(point) {
+    // At an unopened continuation the last answer can be undone right here.
+    const prior = !route.known.includes(point);
+    const n = prior ? route.path.at(-1) : point;
+    if (!n) return;
+    const tried = n.kind === "mail" || n.choices?.length > 1
+      ? options(route, n).filter(([a]) => a !== null && (prior ? route.answers[n.id] === a : route.tried(n.id, a))) : [];
+    if (prior && !tried.length) return;
     const tools = el("div", "controls");
-    if (route.hidden(n.id)) tools.append(button("Показать", () => write(show(state, n))));
-    else tools.append(button("Скрыть", () => write(hide(state, n))));
+    const entry = button("Отменить вход", () => confirm(entry));
+    const answer = button(prior ? "Отменить предыдущий выбор" : "Отменить выбор", () => confirm(answer, tried));
+    function actions() {
+      tools.onkeydown = null;
+      tools.replaceChildren();
+      if (tried.length) tools.append(answer);
+      if (!prior) tools.append(entry);
+    }
+    function confirm(trigger, replies) {
+      const multiple = replies?.length > 1;
+      const question = !replies ? "Отменить вход в точку " + route.number(n) + "?"
+        : multiple ? "Какой выбор отменить?" : "Отменить выбор «" + replies[0][1] + "»?";
+      const prompt = el("div", "confirm");
+      prompt.append(el("strong", "", question));
+      const list = el("select");
+      if (multiple) {
+        list.setAttribute("aria-label", question);
+        for (const [value, label] of replies) {
+          list.add(new Option(label, value, false, route.answers[n.id] === value));
+        }
+        prompt.append(list);
+      }
+      const back = button("Оставить", () => { actions(); trigger.focus(); });
+      const apply = button("Подтвердить", () => {
+        const choice = multiple ? Number(list.value) : replies?.[0][0];
+        write(undoVisit(state, n, choice), prior || !replies, replies ? "Выбор отменён" : "Вход отменён");
+      });
+      prompt.append(el("small", "", "Продолжения, доступные только отсюда, снова закроются. Затронутые сохранения вернутся к развилке."));
+      tools.replaceChildren(prompt, back, apply);
+      tools.onkeydown = e => {
+        if (e.key === "Escape") { e.stopPropagation(); back.click(); }
+      };
+      (multiple ? list : back).focus({ preventScroll: true });
+      tools.scrollIntoView({ block: "nearest" });
+    }
+    actions();
     content.append(tools);
   }
 
   function step() {
     const n = selected;
     const here = route.ready.includes(n), opened = route.seen(n.id);
-    if (route.hidden(n.id)) {
-      content.append(el("h2", "", "Точка скрыта"));
-      if (here && n.kind === "mail") choices(n, here);
-      controls(n);
-      return;
-    }
     const beginning = n === nodes[0];
     const headline = el("div", "line");
     headline.append(el("strong", "display", route.number(n)));
@@ -172,6 +213,7 @@ export function mount(root, api) {
         "Сначала дочитай сцену в игре. Если пошли титры, дождись их окончания.";
       content.append(el("p", "", guide),
         button(beginning ? "Я в прологе" : "Я здесь", () => write(reveal(state, n), true), "primary"));
+      controls(n);
       return;
     }
     if (n.kind === "mail" || n.choices?.length > 1) {
@@ -257,6 +299,7 @@ export function mount(root, api) {
   }
 
   function refresh(next) {
+    if (snapshot?.revision !== next.revision) notice.replaceChildren();
     snapshot = next;
     state = remember(next.value);
     route = explore(state);

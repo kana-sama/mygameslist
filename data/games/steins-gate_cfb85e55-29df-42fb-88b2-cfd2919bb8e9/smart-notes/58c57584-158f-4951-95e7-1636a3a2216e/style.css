@@ -106,7 +106,6 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 .block .unknown:not(.event) { margin-top: 16px; position: relative; }
 .block .unknown:not(.event)::before { position: absolute; top: -17px; height: 16px; left: 50%; }
 .arm.linked { padding-bottom: 46px; }
-.event.unknown { justify-content: center; }
 .layer:has(.block + .block) .branch { padding-inline: 6px; font-size: 12px; }
 .layer:has(.block + .block) .arm { padding-inline: 2px; }
 .next { border-color: var(--lit); box-shadow: 0 0 10px #f8843c33; }
@@ -142,11 +141,24 @@ button:is(.event, .branch.more, .choice):hover:enabled { border-color: var(--lit
 }
 .choice.on-path::after { position: absolute; right: 16px; top: calc(50% - 5px); }
 .controls {
-  text-align: right; margin: 16px 0;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 22px; margin: 16px 0;
+  scroll-margin-block: 8px;
   border-top: 1px solid var(--line); color: var(--muted); font-size: 13px;
 }
 .controls button { padding: 12px 0; }
-.controls button:hover { color: var(--lit); }
+.controls button:hover, .confirm ~ button:last-child, .notice button { color: var(--lit); }
+.confirm { width: 100%; padding-top: 14px; color: #ecece8; }
+.confirm small { margin-top: 8px; }
+.confirm select {
+  display: block; width: 100%; margin-top: 8px; padding: 8px; font: inherit;
+  background: #242b30; border: 1px solid #465358; border-radius: 5px;
+}
+.confirm select:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
+.notice:not(:empty) {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px; font-size: 13px;
+}
+.notice button { padding: 6px 0; }
 .subtle { display: block; color: var(--muted); font-size: 13px; padding: 7px 0; }
 .link, .alternate { display: block; text-align: left; color: var(--lit); padding: 6px 0; }
 .link { font-size: 12px; margin-top: 12px; }
