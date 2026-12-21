@@ -34,7 +34,13 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 .tabs { height: 100%; gap: 22px; }
 .tabs button { height: 100%; color: var(--muted); }
 .tabs button[aria-pressed=true] { color: var(--lit); box-shadow: inset 0 -2px var(--lit); }
-.locate { margin-left: auto; }
+.whole { display: flex; height: 100%; align-items: center; gap: 7px; margin-left: auto; color: var(--muted); white-space: nowrap; }
+.whole::before {
+  content: ""; width: 28px; height: 16px; border-radius: 9px;
+  background: radial-gradient(circle at 8px, #d5dddd 5px, transparent 6px) #47545a;
+}
+.whole[aria-checked=true], .whole:hover { color: var(--lit); }
+.whole[aria-checked=true]::before { background: radial-gradient(circle at 20px, #301c0e 5px, transparent 6px) var(--lit); }
 .locate::before { content: "◎"; color: var(--lit); font-size: 17px; vertical-align: -1px; margin-right: 6px; }
 .main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 30%, 490px); flex: 1; min-height: 0; }
 .map { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -61,6 +67,27 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 .area svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .area path { fill: none; stroke: var(--past-line); }
 .area path.active { stroke: var(--active); stroke-width: 2; }
+.area path.future { stroke: #53636b; }
+.area path.lit:not(.active) { stroke: var(--lit); stroke-width: 2; }
+.area.full { min-width: max-content; padding-inline: 20px; }
+.full .layer { width: max-content; display: flex; gap: 20px; }
+.full .layer + .layer { margin-top: 40px; }
+.full .layer .fork { width: min(100cqw - 40px, calc(var(--choices) * 132px)); min-width: calc(var(--choices) * 76px); }
+.locked {
+  display: grid; place-items: center; width: 44px; height: 30px; border-radius: 6px;
+  border: 1px dashed #647276; color: var(--muted); background: #191f23; font: 14px var(--mono);
+}
+.locked.next { color: var(--lit); border-color: var(--lit); }
+.ports { display: flex; position: relative; margin-top: 24px; gap: 14px; }
+.ports::before, .ports::after, .port::before {
+  content: ""; position: absolute; background: var(--wire); width: 1px; bottom: 100%; left: 50%; height: 12px;
+}
+.ports::before { margin-bottom: 12px; }
+.ports::after { margin-bottom: 12px; height: 1px; left: 4px; right: 4px; width: auto; }
+.port { position: relative; width: 8px; height: 8px; border: 1px solid #718088; border-radius: 50%; background: #273137; }
+.port:hover, .locked:hover { border-color: var(--lit); }
+.full .arm .ports { margin-top: 18px; }
+.arm .ports::before { height: 6px; }
 .layer { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: start; gap: 8px; }
 .layer + .layer { margin-top: 40px; }
 .layer:has(.fork) + .layer { margin-top: 36px; }
@@ -73,7 +100,7 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 .event, .branch { line-height: 1.3; overflow-wrap: anywhere; }
 .event {
   background: #1c2327; border-radius: 6px; border: 1px solid #465358; padding: 11px 12px;
-  display: flex; align-items: center; gap: 12px; max-width: 100%; text-align: left;
+  display: flex; align-items: center; gap: 12px; max-width: min(100%, 100cqw - 24px); text-align: left;
 }
 .event .index { flex: none; white-space: nowrap; font: 13px var(--mono); }
 .selected .event { border-color: var(--lit); box-shadow: 0 0 20px #f8843c16; }
@@ -191,9 +218,16 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--active); f
   .tabs { gap: 12px; }
   nav { padding-inline: 10px; font-size: 12px; }
   .locate { font-size: 0; }
-  .locate::before { font-size: 22px; }
+  .whole { font-size: 12px; }
+  .locate::before { font-size: 22px; margin-right: 0; }
   .display { font-size: 26px; }
   h2 { font-size: 18px; margin-top: 10px; }
+}
+@media (max-width: 380px) {
+  .tabs { gap: 7px; }
+  nav { padding-inline: 6px; gap: 5px; font-size: 11px; }
+  .whole { gap: 3px; font-size: 11px; }
+  .full .layer .branch { padding-inline: 3px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
   .main { grid-template-columns: minmax(0,1fr) 320px; grid-template-rows: 100%; }

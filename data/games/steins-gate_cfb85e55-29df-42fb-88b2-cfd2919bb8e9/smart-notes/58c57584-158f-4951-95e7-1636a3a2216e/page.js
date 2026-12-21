@@ -24,7 +24,15 @@ export function mount(root, api) {
   const nav = el("nav"), tabs = el("div", "tabs");
   const focus = button("К текущей точке", () => select(route.current), "locate");
   focus.setAttribute("aria-label", focus.textContent);
-  nav.append(tabs, focus);
+  const whole = button("Весь граф", () => {
+    whole.setAttribute("aria-checked", String(!wholeMode()));
+    paintGraph();
+    graph.jump(selected);
+  }, "whole");
+  whole.setAttribute("role", "switch");
+  whole.setAttribute("aria-checked", "false");
+  const wholeMode = () => whole.getAttribute("aria-checked") === "true";
+  nav.append(tabs, whole, focus);
   const main = el("div", "main"), map = el("div", "map"), strip = el("div");
   const canvas = el("div", "canvas"), panel = el("div", "panel");
   const content = el("section"), error = el("div", "error");
@@ -38,6 +46,7 @@ export function mount(root, api) {
   page.append(nav, main);
   root.append(page);
   const graph = chart(canvas, select, decide);
+  const paintGraph = () => graph.paint(route, selected, wholeMode());
   let snapshot, state, route, selected, pending, tab = "Маршрут";
   let follow = true;
 
@@ -65,7 +74,7 @@ export function mount(root, api) {
     selected = n;
     tab = "Маршрут";
     paintPanel();
-    graph.paint(route, selected);
+    paintGraph();
     panel.scrollTop = 0;
     if (scroll) graph.jump(n);
   }
@@ -298,7 +307,7 @@ export function mount(root, api) {
     if (jump) selected = route.current;
     follow = false;
     strip.replaceChildren(graph.chapters(route));
-    graph.paint(route, selected);
+    paintGraph();
     const refocus = content.contains(root.getRootNode().activeElement);
     paintPanel();
     if (refocus && !content.contains(root.getRootNode().activeElement)) content.focus({ preventScroll: true });

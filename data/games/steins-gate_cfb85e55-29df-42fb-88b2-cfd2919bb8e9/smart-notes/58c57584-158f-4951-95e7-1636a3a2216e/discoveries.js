@@ -59,8 +59,8 @@ export function remember(state) {
 
 // After two routes merge, only answers still used by a later condition
 // distinguish them. Probe both arms of short-circuit conditions as needed.
-function dependencies(history) {
-  const last = new Map(nodes.map((n, i) => [n.id, i]));
+function dependencies(history, order) {
+  const last = new Map(order);
   for (const [i, node] of nodes.entries()) {
     if (!node.when) continue;
     function probe(values) {
@@ -80,15 +80,17 @@ function dependencies(history) {
   return last;
 }
 
-function prune(state, removed, choice) {
-  const history = new Map(state.knowledge.map(e => [e.id, e]));
-  const last = dependencies(history);
-  const kept = new Map(), paths = new Map(), checked = new Set(), answers = {};
+function walk(history, removed, choice, paths) {
+  const order = new Map(nodes.map((n, i) => [n.id, i]));
+  const last = dependencies(history, order);
+  const options = new Map([...history].map(([id, e]) => [id, Object.entries(e.tried)]));
+  const kept = new Map(), checked = new Set(), answers = {};
   function visit(id, first, flags) {
-    if (removed.has(id) || !history.has(id)) return;
+    if (removed?.has(id) || !history.has(id)) return;
     // Include out-of-order mail from the current group, but not old flags.
     const live = flags.filter(k => last.get(k) >= first).sort();
-    const key = first + ":" + id + live.map(k => "/" + k + "=" + answers[k]).join("");
+    let key = first + ":" + id;
+    for (const k of live) key += "/" + k + "=" + answers[k];
     if (checked.has(key)) return;
     checked.add(key);
     live.push(id);
@@ -96,27 +98,63 @@ function prune(state, removed, choice) {
     if (!kept.has(id)) {
       kept.set(id, { ...event, tried: {} });
       const n = byId.get(id);
-      if (n.kind === "mail" || n.choices?.length > 1) paths.set(id, Object.entries(answers));
+      if (n.kind === "mail" || n.choices?.length > 1) paths?.set(id, Object.entries(answers));
     }
     const { tried } = kept.get(id);
-    for (const [answer, targets] of Object.entries(event.tried)) {
+    // If no later condition reads this answer, all options have the same frontier.
+    let shared;
+    for (const [answer, targets] of options.get(id)) {
       if (choice?.id === id && choice.answer === Number(answer)) continue;
-      if (!targets.length) {
+      if (targets?.length === 0) {
         tried[answer] = [];
         continue;
       }
       answers[id] = Number(answer);
-      const ready = available(answers, first);
+      const ready = shared ?? available(answers, first);
+      if (last.get(id) === order.get(id)) shared = ready;
       for (const n of ready) {
-        if (!targets.includes(n.id) || removed.has(n.id)) continue;
+        if ((targets && !targets.includes(n.id)) || removed?.has(n.id)) continue;
         const links = tried[answer] ??= [];
         if (!links.includes(n.id)) links.push(n.id);
-        visit(n.id, nodes.indexOf(ready[0]), live);
+        visit(n.id, order.get(ready[0].id), live);
       }
       delete answers[id];
     }
   }
   visit(nodes[0].id, 0, []);
+  return kept;
+}
+
+function edgesFor(known, history) {
+  const edges = [];
+  for (const from of known) {
+    for (const [choice, targets] of Object.entries(history.get(from.id).tried)) {
+      for (const id of targets) edges.push({ from, answer: Number(choice), to: byId.get(id) });
+    }
+  }
+  return edges;
+}
+
+let geometry;
+export function fullEdges() {
+  if (geometry) return geometry;
+  const all = new Map();
+  for (const n of nodes) {
+    const tried = {};
+    if (n.kind !== "end") {
+      // null permits every legal next event, including parallel inbox orders.
+      for (let a = n.kind === "mail" ? 0 : 1; a <= (n.choices?.length || 1); a++) tried[a] = null;
+    }
+    all.set(n.id, { id: n.id, tried });
+  }
+  geometry = edgesFor(nodes, walk(all));
+  return geometry;
+}
+
+function prune(state, removed, choice) {
+  const history = new Map(state.knowledge.map(e => [e.id, e]));
+  const paths = new Map();
+  const kept = walk(history, removed, choice, paths);
 
   // Undoing a skip must not open the message. Keep the preceding answer,
   // but leave its destination unknown until the player reaches it again.
@@ -172,12 +210,7 @@ export function explore(state) {
   if (!state.knowledge || state.knowledge.some(e => e.hidden)) state = remember(state);
   const history = new Map(state.knowledge.map((e, index) => [e.id, { ...e, index }]));
   const known = nodes.filter(n => history.has(n.id));
-  const edges = [];
-  for (const from of known) {
-    for (const [choice, targets] of Object.entries(history.get(from.id).tried)) {
-      for (const id of targets) edges.push({ from, answer: Number(choice), to: byId.get(id) });
-    }
-  }
+  const edges = edgesFor(known, history);
   const seen = id => !!history.get(id)?.opened;
   const folded = n => !!n.wait && !history.get(n.id)?.phone;
   const number = n => String((history.get(n.id)?.index ?? history.size) + 1).padStart(3, "0");
