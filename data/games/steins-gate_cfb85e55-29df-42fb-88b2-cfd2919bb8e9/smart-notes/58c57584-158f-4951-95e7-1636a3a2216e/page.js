@@ -11,7 +11,7 @@ const endings = nodes.filter(n => n.kind === "end");
 const clock = n => n.time?.split(" · ")[1];
 
 function visible(award, route, state) {
-  if (award.at) return [award.at].flat().some(route.answered);
+  if (award.at) return [award.at].flat().some(award.onOpen ? route.seen : route.answered);
   if (award.cg) return state.cg >= award.cg;
   if (award.allEnds) return endings.every(n => state.marks.includes("e" + n.id));
   if (award.allAwards) return awards.every((a, i) => a.allAwards || state.marks.includes("t" + i));

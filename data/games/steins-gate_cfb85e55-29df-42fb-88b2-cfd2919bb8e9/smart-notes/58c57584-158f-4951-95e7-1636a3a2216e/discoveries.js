@@ -2,21 +2,32 @@ import { nodes, trace } from "./route.js";
 
 const byId = new Map(nodes.map(n => [n.id, n]));
 
-// Two replies used to share one inbox entry. The earlier choice identifies it.
-function migrate(run) {
-  if (!run.steps.some(([id, answer]) => id === "b77" && answer === 1)) return run;
-  const rename = id => id === "b79" ? "b791" : id;
-  return { ...run, steps: run.steps.map(([id, answer]) => [rename(id), answer]), open: rename(run.open) };
+function migrate(run, legacy) {
+  // Both timer choices led to the same event. Keep the Steam mark independent.
+  const timer = run.steps.find(([id]) => id === "a02")?.[1] === 2;
+  // Two replies used to share one inbox entry. The earlier choice identifies it.
+  const split = legacy && run.steps.some(([id, answer]) => id === "b77" && answer === 1);
+  if (!timer && !split) return run;
+  const rename = id => split && id === "b79" ? "b791" : id;
+  const steps = run.steps.map(([id, answer]) => [rename(id), id === "a02" && timer ? 1 : answer]);
+  return { ...run, steps, open: rename(run.open) };
 }
 
 // Array order is the permanent discovery number. An empty target list records
 // an answer whose continuation the player has not encountered yet.
 export function remember(state) {
   const history = new Map((state.knowledge ? structuredClone(state.knowledge) : []).map(e => [e.id, e]));
+  const timer = history.get("a02")?.tried;
+  if (timer?.[2]) {
+    timer[1] = [...new Set([...(timer[1] ?? []), ...timer[2]])];
+    delete timer[2];
+  }
+  const normalize = run => migrate(run, !state.knowledge);
+  const saves = state.saves.map(s => ({ ...s, run: normalize(s.run) }));
+  state = { ...state, saves, run: normalize(state.run) };
+  if (state.prefixes) state.prefixes = state.prefixes.map(normalize);
   const runs = [];
   if (!state.knowledge) {
-    const saves = state.saves.map(s => ({ ...s, run: migrate(s.run) }));
-    state = { ...state, saves, run: migrate(state.run) };
     for (const { run } of [...saves].reverse()) runs.push(trace(run));
   }
   runs.push(trace(state.run));
