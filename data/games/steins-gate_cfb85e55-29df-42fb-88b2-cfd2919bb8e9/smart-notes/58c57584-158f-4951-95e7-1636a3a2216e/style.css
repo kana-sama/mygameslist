@@ -4,8 +4,9 @@
   --line: #30383c;
   --muted: #a4afb3;
   --lit: #ffac68;
-  --seen: #91d6c6;
-  --known: #519889;
+  --active: #7bf2bf;
+  --past-line: #3e705f;
+  --past-text: #80a796;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   color: #ecece8;
   color-scheme: dark;
@@ -43,7 +44,7 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
   height: 8px; width: 8px; border: 1px solid #637276; border-radius: 50%;
 }
 .trail::before { content: ""; background: var(--lit); border-color: var(--lit); }
-.trail span.visited { background: var(--seen); border-color: var(--seen); }
+.trail span.visited { background: var(--active); border-color: var(--active); }
 .trail::after { content: ""; height: 1px; background: var(--line); flex: 1; }
 .trail .unknown { order: 1; }
 .chapters { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-inline: 8px; }
@@ -58,8 +59,8 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 }
 .area { position: relative; display: flex; flex-direction: column; min-width: min-content; min-height: 100%; padding: 24px 12px 40px; align-items: center; }
 .area svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.area path { fill: none; stroke: var(--known); }
-.area path.active { stroke: var(--seen); }
+.area path { fill: none; stroke: var(--past-line); }
+.area path.active { stroke: var(--active); stroke-width: 2; }
 .layer { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: start; gap: 8px; }
 .layer + .layer { margin-top: 40px; }
 .layer:has(.fork) + .layer { margin-top: 36px; }
@@ -67,7 +68,7 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 .start::after, .block .unknown:not(.event)::before, .fork::before, .arm::before {
   content: ""; display: block; width: 1px; height: 20px; margin-inline: auto; background: var(--wire);
 }
-.start::after { margin-top: 8px; background: var(--seen); }
+.start::after { margin-top: 8px; width: 2px; background: var(--active); }
 .block { display: flex; flex-direction: column; align-items: center; }
 .event, .branch {
   background: #1c2327; border-radius: 6px; border: 1px solid #465358; padding: 11px 12px;
@@ -84,13 +85,15 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 .fork::before, .fork::after { position: absolute; }
 .fork::before { top: -18px; height: 18px; left: 50%; }
 .fork::after {
-  content: ""; left: var(--inset); right: var(--inset); height: 1px;
+  content: ""; left: var(--inset); right: var(--inset); height: 2px;
   background:
-    linear-gradient(to right, transparent var(--active-start), var(--seen) var(--active-start) var(--active-end), transparent var(--active-end)),
-    linear-gradient(to right, var(--wire) var(--visited-start), var(--known) var(--visited-start) var(--visited-end), var(--wire) var(--visited-end));
+    linear-gradient(to right, transparent var(--active-start), var(--active) var(--active-start) var(--active-end), transparent var(--active-end)),
+    linear-gradient(to right, var(--wire) var(--visited-start), var(--past-line) var(--visited-start) var(--visited-end), var(--wire) var(--visited-end)) 0 0 / 100% 1px no-repeat;
 }
-.fork:has(.visited)::before, .arm.visited::before { background: var(--known); }
-.fork:has(.chosen)::before, .arm.chosen::before { background: var(--seen); }
+.fork:has(.visited)::before, .arm.visited::before { background: var(--past-line); }
+.fork:has(.chosen)::before, .arm.chosen::before, .block .next.unknown::before {
+  width: 2px; background: var(--active);
+}
 .arm { position: relative; padding-inline: 5px; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
 .branch { max-width: 100%; flex: 1; font-size: 13px; padding: 8px 11px; }
 .unknown, .branch.more {
@@ -100,7 +103,7 @@ nav { flex: none; height: 44px; padding: 0 18px; border-block: 1px solid var(--l
 }
 .branch.more:hover, .next { color: var(--lit); }
 .block .unknown:not(.event) { margin-top: 16px; position: relative; }
-.block .unknown::before { position: absolute; top: -17px; height: 16px; left: 50%; }
+.block .unknown:not(.event)::before { position: absolute; top: -17px; height: 16px; left: 50%; }
 .arm.linked { padding-bottom: 46px; }
 .event.unknown { justify-content: center; }
 .layer:has(.block + .block) .branch { padding-inline: 5px; font-size: 12px; }
@@ -127,8 +130,8 @@ small { display: block; margin-top: 3px; }
 .choices { display: grid; gap: 7px; margin: 16px 0; }
 .choices .choice { margin: 0; position: relative; }
 .slot .choice:disabled, .primary:disabled { color: var(--muted); background: var(--line); }
-button.visited { color: var(--seen); border-color: var(--known); }
-button.on-path { background: #152e29; border-color: var(--seen); }
+button.visited { color: var(--past-text); border-color: var(--past-line); }
+button.on-path { color: var(--active); background: #133a2e; border-color: var(--active); }
 button:is(.event, .branch, .choice):hover:enabled { border-color: var(--lit); }
 .choice.on-path { padding-right: 36px; }
 :is(.choice, .branch).on-path::after {
@@ -148,8 +151,8 @@ button:is(.event, .branch, .choice):hover:enabled { border-color: var(--lit); }
 .link:hover, .alternate:hover { text-decoration: underline; }
 .check { display: flex; gap: 9px; border-top: 1px solid var(--line); padding: 10px 0; cursor: pointer; }
 .check:hover { color: var(--lit); }
-.check:has(:checked) { color: var(--seen); }
-input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--seen); flex: none; cursor: pointer; margin: 2px 0; }
+.check:has(:checked) { color: var(--active); }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--active); flex: none; cursor: pointer; margin: 2px 0; }
 .counter { margin: 8px 0; }
 .counter input { margin-left: auto; width: 72px; background: var(--bg); border: 1px solid #455057; padding: 5px; border-radius: 4px; }
 .counter span { font: 12px var(--mono); color: var(--muted); }
