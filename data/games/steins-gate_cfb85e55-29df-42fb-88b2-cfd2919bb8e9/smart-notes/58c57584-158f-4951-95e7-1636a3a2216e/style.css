@@ -126,20 +126,30 @@ small { display: block; margin-top: 3px; }
 .primary, .choice { display: block; width: 100%; border-radius: 5px; padding: 11px 14px; margin: 8px 0; }
 .primary { background: var(--lit); color: #301c0e; font-weight: 600; margin-top: 18px; }
 .primary:hover:enabled { background: #ffc08c; }
-.choice { background: #242b30; border: 1px solid #3d484d; text-align: left; }
+.choice, .clear-choice { background: #242b30; border: 1px solid #3d484d; }
+.choice { text-align: left; }
 .choices { display: grid; gap: 7px; margin: 16px 0; }
-.choices .choice { margin: 0; position: relative; }
+.choice-row { display: flex; min-width: 0; }
+.choice-row button:focus-visible { z-index: 1; }
+.choice-row .choice { margin: 0; position: relative; min-width: 0; overflow-wrap: anywhere; }
+.choice-row .choice:not(:only-child) { border-radius: 5px 0 0 5px; border-right: 0; }
+.clear-choice {
+  flex: 0 0 40px; border-left: 0; border-radius: 0 5px 5px 0; border-color: var(--past-line);
+  font-size: 19px; line-height: 1; color: var(--muted);
+}
+.clear-choice:hover, .clear-choice:focus-visible { color: var(--lit); }
+.choice.on-path + .clear-choice { border-color: var(--active); }
 .slot .choice:disabled, .primary:disabled { color: var(--muted); background: var(--line); }
 button.visited { color: var(--past-text); border-color: var(--past-line); }
 button.on-path { color: var(--active); border-color: var(--active); }
-:is(.event, .choice).on-path { background: #133a2e; }
-button:is(.event, .branch.more, .choice):hover:enabled { border-color: var(--lit); }
-.choice.on-path { padding-right: 36px; }
+:is(.event, .choice).on-path, .choice.on-path + .clear-choice { background: #133a2e; }
+button:is(.event, .branch.more, .choice):hover:enabled, .choice:hover + .clear-choice { border-color: var(--lit); }
+.choice.on-path { padding-right: 30px; }
 :is(.choice, .branch).on-path::after {
   content: ""; display: inline-block; width: 5px; height: 9px; margin-left: 9px;
   border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
 }
-.choice.on-path::after { position: absolute; right: 16px; top: calc(50% - 5px); }
+.choice.on-path::after { position: absolute; right: 10px; top: calc(50% - 5px); }
 .controls {
   display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 22px; margin: 16px 0;
   scroll-margin-block: 8px;
@@ -149,11 +159,6 @@ button:is(.event, .branch.more, .choice):hover:enabled { border-color: var(--lit
 .controls button:hover, .confirm ~ button:last-child, .notice button { color: var(--lit); }
 .confirm { width: 100%; padding-top: 14px; color: #ecece8; }
 .confirm small { margin-top: 8px; }
-.confirm select {
-  display: block; width: 100%; margin-top: 8px; padding: 8px; font: inherit;
-  background: #242b30; border: 1px solid #465358; border-radius: 5px;
-}
-.confirm select:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
 .notice:not(:empty) {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
   border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 14px; font-size: 13px;

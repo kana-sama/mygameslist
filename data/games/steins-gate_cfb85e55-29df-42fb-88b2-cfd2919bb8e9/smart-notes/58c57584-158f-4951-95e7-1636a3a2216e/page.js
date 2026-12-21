@@ -121,7 +121,15 @@ export function mount(root, api) {
     list.setAttribute("aria-label", "Варианты выбора");
     for (const [answer, label] of options(route, n)) {
       const text = answer === null && n.kind !== "mail" ? "Я открыл телефон" : label;
-      list.append(choiceButton(route, n, answer, text, () => decide(n, answer), "choice"));
+      const row = el("div", "choice-row");
+      row.append(choiceButton(route, n, answer, text, () => decide(n, answer), "choice"));
+      if (answer !== null && route.tried(n.id, answer)) {
+        const clear = button("×", () => write(undoVisit(state, n, answer), false, "Выбор отменён"), "clear-choice");
+        clear.title = "Очистить выбор «" + text + "»";
+        clear.setAttribute("aria-label", clear.title);
+        row.append(clear);
+      }
+      list.append(row);
     }
     content.append(list);
     if (!here || n.kind !== "mail") return;
@@ -132,51 +140,34 @@ export function mount(root, api) {
     }
   }
 
-  function controls(point) {
-    // At an unopened continuation the last answer can be undone right here.
-    const prior = !route.known.includes(point);
-    const n = prior ? route.path.at(-1) : point;
-    if (!n) return;
-    const tried = n.kind === "mail" || n.choices?.length > 1
-      ? options(route, n).filter(([a]) => a !== null && (prior ? route.answers[n.id] === a : route.tried(n.id, a))) : [];
-    if (prior && !tried.length) return;
+  function controls(n) {
     const tools = el("div", "controls");
-    const entry = button("Отменить вход", () => confirm(entry));
-    const answer = button(prior ? "Отменить предыдущий выбор" : "Отменить выбор", () => confirm(answer, tried));
-    function actions() {
-      tools.onkeydown = null;
-      tools.replaceChildren();
-      if (tried.length) tools.append(answer);
-      if (!prior) tools.append(entry);
+    if (!route.known.includes(n)) {
+      const last = route.path.at(-1);
+      if (!last || route.answers[last.id] === undefined || !(last.kind === "mail" || last.choices?.length > 1)) return;
+      tools.append(button("Отменить предыдущий выбор", () =>
+        write(undoVisit(state, last, route.answers[last.id]), true, "Выбор отменён")));
+      content.append(tools);
+      return;
     }
-    function confirm(trigger, replies) {
-      const multiple = replies?.length > 1;
-      const question = !replies ? "Отменить вход в точку " + route.number(n) + "?"
-        : multiple ? "Какой выбор отменить?" : "Отменить выбор «" + replies[0][1] + "»?";
+    const entry = button("Отменить вход", () => {
       const prompt = el("div", "confirm");
-      prompt.append(el("strong", "", question));
-      const list = el("select");
-      if (multiple) {
-        list.setAttribute("aria-label", question);
-        for (const [value, label] of replies) {
-          list.add(new Option(label, value, false, route.answers[n.id] === value));
-        }
-        prompt.append(list);
-      }
-      const back = button("Оставить", () => { actions(); trigger.focus(); });
-      const apply = button("Подтвердить", () => {
-        const choice = multiple ? Number(list.value) : replies?.[0][0];
-        write(undoVisit(state, n, choice), prior || !replies, replies ? "Выбор отменён" : "Вход отменён");
+      prompt.append(el("strong", "", "Отменить вход в точку " + route.number(n) + "?"),
+        el("small", "", "Продолжения, доступные только отсюда, снова закроются. Затронутые сохранения вернутся к развилке."));
+      const back = button("Оставить", () => {
+        tools.onkeydown = null;
+        tools.replaceChildren(entry);
+        entry.focus();
       });
-      prompt.append(el("small", "", "Продолжения, доступные только отсюда, снова закроются. Затронутые сохранения вернутся к развилке."));
+      const apply = button("Подтвердить", () => write(undoVisit(state, n), true, "Вход отменён"));
       tools.replaceChildren(prompt, back, apply);
       tools.onkeydown = e => {
         if (e.key === "Escape") { e.stopPropagation(); back.click(); }
       };
-      (multiple ? list : back).focus({ preventScroll: true });
+      back.focus({ preventScroll: true });
       tools.scrollIntoView({ block: "nearest" });
-    }
-    actions();
+    });
+    tools.append(entry);
     content.append(tools);
   }
 
