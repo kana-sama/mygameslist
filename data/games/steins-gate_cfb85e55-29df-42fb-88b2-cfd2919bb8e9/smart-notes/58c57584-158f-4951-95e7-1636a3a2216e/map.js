@@ -119,10 +119,7 @@ export function chart(container, choose, decide) {
     for (const [i, [answer, label]] of choices.entries()) {
       const arm = element("div", "arm");
       const more = answer === null && n.kind !== "mail";
-      const option = choiceButton(route, n, answer, label, () => {
-        if (!route.ready.includes(n)) choose(n, false);
-        else decide(n, answer);
-      }, "branch");
+      const option = choiceButton(route, n, answer, label, () => decide(n, answer), "branch");
       const chosen = option.classList.contains("on-path");
       const position = i * 100 / (choices.length - 1);
       if (option.classList.contains("visited")) {
@@ -135,7 +132,7 @@ export function chart(container, choose, decide) {
       }
       if (more) {
         option.classList.add("more");
-        option.setAttribute("aria-label", route.ready.includes(n) ? "Я открыл телефон" : "Скрытые действия");
+        option.setAttribute("aria-label", "Я открыл телефон");
       }
       arm.append(option);
       outlets.set(n.id + "." + answer, option);

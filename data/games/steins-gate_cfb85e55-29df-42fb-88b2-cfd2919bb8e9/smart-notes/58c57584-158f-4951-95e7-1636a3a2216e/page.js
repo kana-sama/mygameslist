@@ -1,5 +1,5 @@
 import { remember, explore, hide, show } from "./discoveries.js";
-import { chapter, nodes, reveal, record, rewind, restore, bookmark, toggle } from "./route.js";
+import { chapter, nodes, reveal, record, revisit, restore, bookmark, removeSave, toggle } from "./route.js";
 import { button, choiceButton, options, styles, chart, element as el } from "./map.js";
 import { awards } from "./awards.js";
 
@@ -89,8 +89,14 @@ export function mount(root, api) {
   }
 
   function decide(n, answer) {
-    // A previously seen point can be reached again without a second reveal.
-    const active = answer === 0 || state.run.open ? state : reveal(state, n);
+    if (route.answers[n.id] === answer) return;
+    // Bookmark the old path and apply the new choice in a single state write.
+    const base = route.ready.includes(n) ? state : revisit(state, n);
+    if (!base) {
+      error.textContent = "Путь к этой точке не сохранился. Выбери ответ на предыдущей развилке.";
+      return;
+    }
+    const active = answer === 0 || base.run.open ? base : reveal(base, n);
     const run = active.run;
     const confirmed = n.wait && answer !== n.wait && !run.phones.includes(n.id)
       ? { ...active, run: { ...run, phones: [...run.phones, n.id] } } : active;
@@ -108,9 +114,7 @@ export function mount(root, api) {
     for (const [answer, label] of options(route, n)) {
       if (route.hidden(n.id) && answer !== 0) continue;
       const text = answer === null && n.kind !== "mail" ? "Я открыл телефон" : label;
-      const choice = choiceButton(route, n, answer, text, () => decide(n, answer), "choice");
-      choice.disabled = !here;
-      list.append(choice);
+      list.append(choiceButton(route, n, answer, text, () => decide(n, answer), "choice"));
     }
     content.append(list);
     if (!here || n.kind !== "mail") return;
@@ -122,17 +126,11 @@ export function mount(root, api) {
   }
 
   function controls(n) {
+    if (!route.hidden(n.id) && !route.seen(n.id)) return;
     const tools = el("div", "controls");
-    tools.setAttribute("role", "group");
-    tools.setAttribute("aria-label", "Управление картой");
-    if (route.answers[n.id] !== undefined) {
-      const back = button("Вернуться к точке", () => write(rewind(state, n), true), "back");
-      back.title = "Текущий путь сохранится автоматически";
-      tools.append(back);
-    }
     if (route.hidden(n.id)) tools.append(button("Показать", () => write(show(state, n))));
-    else if (route.seen(n.id)) tools.append(button("Скрыть", () => write(hide(state, n))));
-    if (tools.childElementCount) content.append(tools);
+    else tools.append(button("Скрыть", () => write(hide(state, n))));
+    content.append(tools);
   }
 
   function step() {
@@ -224,7 +222,7 @@ export function mount(root, api) {
 
   function saves() {
     content.append(el("h2", "", "Сохранения"),
-      el("p", "", "Здесь хранятся пути по карте. В самой игре сохраняйся отдельно. При возврате текущий путь запоминается автоматически."));
+      el("p", "", "Когда ты меняешь ответ или загружаешь другой путь, карта сохраняет текущий путь здесь. В игре сохраняйся отдельно."));
     const save = button("Сохранить текущий путь", () => write(bookmark(state)), "primary");
     content.append(save);
     for (const { slot, run } of state.saves) {
@@ -236,7 +234,7 @@ export function mount(root, api) {
       load.disabled = current;
       const remove = button("Удалить", () => {
         remove.textContent = "Удалить сохранение?";
-        remove.onclick = () => write({ ...state, saves: state.saves.filter(s => s.slot !== slot) });
+        remove.onclick = () => write(removeSave(state, slot));
       }, "subtle");
       row.append(load, remove);
       content.append(row);

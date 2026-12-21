@@ -81,10 +81,40 @@ export function restore(state, run) {
   return { ...bookmark(state), run };
 }
 
-export function rewind(state, node) {
-  const index = state.run.steps.findIndex(([id]) => id === node.id);
-  check(index >= 0);
-  const steps = state.run.steps.slice(0, index);
-  const phones = state.run.phones.filter(id => id === node.id || steps.some(([key]) => key === id));
-  return restore(state, { steps, open: state.run.steps[index][1] ? node.id : null, phones });
+function sources(state) {
+  return [state.run, ...state.saves.map(s => s.run), ...(state.prefixes ?? [])];
+}
+
+function before(run, id) {
+  if (run.open === id) return run;
+  const index = run.steps.findIndex(([key]) => key === id);
+  if (index < 0) return null;
+  const steps = run.steps.slice(0, index);
+  const phones = run.phones.filter(key => key === id || steps.some(([n]) => n === key));
+  return { ...run, steps, open: id, phones };
+}
+
+export function revisit(state, node) {
+  // Follow one actual playthrough. Merged edges lose earlier, delayed choices.
+  for (const run of sources(state)) {
+    const prefix = before(run, node.id);
+    if (prefix) return restore(state, prefix);
+  }
+  return null;
+}
+
+export function removeSave(state, slot) {
+  const removed = state.saves.find(s => s.slot === slot);
+  if (!removed) return state;
+  const next = { ...state, saves: state.saves.filter(s => s !== removed) };
+  // One prefix covers every earlier choice unique to the deleted save.
+  const covered = new Set();
+  for (const run of sources(next)) {
+    covered.add(run.open);
+    for (const [id] of run.steps) covered.add(id);
+  }
+  const last = trace(removed.run).path.findLast(n =>
+    !covered.has(n.id) && (n.kind === "mail" || n.choices?.length > 1));
+  if (last) next.prefixes = [before(removed.run, last.id), ...(state.prefixes ?? [])];
+  return next;
 }
