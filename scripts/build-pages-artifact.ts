@@ -17,16 +17,11 @@ async function run(): Promise<void> {
     sourceRoot,
     expectedCommitSha: sourceCommitSha,
   });
-  const fast = process.env.FAST === "true";
-  const artifactRoot = fast ? process.env.FAST_ARTIFACT_ROOT : "dist";
-  if (!artifactRoot) throw new Error("FAST_ARTIFACT_ROOT is required for a fast build");
   const result = await buildSite({
     sourceRoot,
     sourceCommitSha,
-    shell: fast
-      ? { kind: "cached", shellRoot: "dist" }
-      : { kind: "vite", projectRoot: repositoryRoot },
-    destination: { kind: "staging", artifactRoot },
+    shell: { kind: "vite", projectRoot: repositoryRoot },
+    destination: { kind: "staging", artifactRoot: "dist" },
   });
   await verifyCheckoutSource({ repositoryRoot, sourceRoot, expected });
   await appendFile(requiredEnvironment("GITHUB_OUTPUT"), `artifact_root=${result.artifactRoot}\n`);

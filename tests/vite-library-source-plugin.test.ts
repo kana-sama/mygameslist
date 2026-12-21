@@ -4,8 +4,7 @@ import { EventEmitter } from "node:events";
 import { lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { Plugin, UserConfig, ViteDevServer } from "vite";
-import viteConfig from "../vite.config";
+import type { Plugin, ViteDevServer } from "vite";
 import type { LibraryDatabase } from "../src/domain";
 import { projectSourceTree, type SourceAssembly } from "../src/source";
 import { createRuntimeArtifactSnapshot } from "../scripts/artifact-root";
@@ -220,7 +219,19 @@ describe("Vite library source plugin", () => {
     };
   }
 
-  test("has exact Vite metadata and is configured before React without running during build", () => {
+  async function configuredPlugins(vitest: string | undefined): Promise<Plugin[]> {
+    vi.stubEnv("VITEST", vitest);
+    try {
+      const { default: config } = await import("../vite.config");
+      const plugins: unknown[] = config.plugins ?? [];
+      return plugins.flat(Infinity).filter(Boolean) as Plugin[];
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  }
+
+  test("runs before React in development and skips production builds", async () => {
     const plugin = librarySourcePlugin({ sourceRoot: join(sandbox, "data") });
     expect({ name: plugin.name, apply: plugin.apply, enforce: plugin.enforce }).toEqual({
       name: "mygameslist-library-source",
@@ -228,11 +239,17 @@ describe("Vite library source plugin", () => {
       enforce: "pre",
     });
 
-    const configuredPlugins = ((viteConfig as UserConfig).plugins ?? []).flat(Infinity) as Plugin[];
-    const sourceIndex = configuredPlugins.findIndex((candidate) => candidate.name === "mygameslist-library-source");
-    const reactIndex = configuredPlugins.findIndex((candidate) => candidate.name.startsWith("vite:react"));
+    const plugins = await configuredPlugins(undefined);
+    const sourceIndex = plugins.findIndex((candidate) => candidate.name === plugin.name);
+    const reactIndex = plugins.findIndex((candidate) => candidate.name.startsWith("vite:react"));
     expect(sourceIndex).toBeGreaterThanOrEqual(0);
     expect(reactIndex).toBeGreaterThan(sourceIndex);
+  });
+
+  test("keeps React but skips library assembly under Vitest", async () => {
+    const plugins = await configuredPlugins("true");
+    expect(plugins.some((plugin) => plugin.name.startsWith("vite:react"))).toBe(true);
+    expect(plugins.some((plugin) => plugin.name === "mygameslist-library-source")).toBe(false);
   });
 
   test("installs actual middleware immediately and serves one real filesystem snapshot with exact GET and HEAD semantics", async () => {

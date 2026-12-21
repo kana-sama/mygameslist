@@ -11,7 +11,7 @@ const projectRoot = dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   base: "./",
   plugins: [
-    librarySourcePlugin({ sourceRoot: resolve(projectRoot, "data") }),
+    process.env.VITEST !== "true" && librarySourcePlugin({ sourceRoot: resolve(projectRoot, "data") }),
     react(),
   ],
   optimizeDeps: {

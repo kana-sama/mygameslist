@@ -786,7 +786,6 @@ describe("deterministic artifact roots", () => {
       cwd: projectRoot,
       env: {
         ...process.env,
-        FAST: "false",
         SOURCE_COMMIT_SHA: SOURCE_SHA,
         GITHUB_OUTPUT: outputPath,
       },
